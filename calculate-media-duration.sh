@@ -1,46 +1,52 @@
 #!/usr/bin/env bash
 
-# Prompt user for the folder path
-echo "Full path of working directory: "; read dir
-cd "$dir" || { echo "Invalid folder path!"; exit 1; }
+source "$(dirname "${BASH_SOURCE[0]}")/media.sh"
+MEDIA_USAGE="Usage: calculate-media-duration.sh [shared options] <input> <report-file>"
+media_parse "$@"
+media_paths "${MEDIA_ARGS[@]}"
+media_collect
 
-# Prompt the user to write the output to a file
-read -p "Log media duration to a file? (y/N): " yn
-
-# Default to "N" if the user just presses Enter
-yn=${yn:-N}
-
-# Check the user's response
-if [ "$yn" == "y" ] || [ "$yn" == "Y" ]; then
-    timestamp=$(date +%Y%m%d-%H%M%S)
-    txt="duration-$timestamp.txt"
-else
-    txt=/dev/null
+report=$MEDIA_OUTPUT_PATH
+if [[ -e $report && $MEDIA_OVERWRITE == 0 ]]; then
+    media_log WARN "Skipping existing report: $report"
+    exit 0
 fi
+if ((MEDIA_DRY_RUN)); then
+    media_log INFO "DRY RUN: would write duration report to $report"
+    exit 0
+fi
+if [[ -e $report ]]; then
+    for input in "${MEDIA_FILES[@]}"; do
+        [[ $input -ef $report ]] && media_die "Report output cannot overwrite an input file."
+    done
+fi
+parent=${report%/*}
+[[ $parent == "$report" ]] && parent=.
+mkdir -p -- "$parent" || media_die "Cannot create report directory: $parent"
+printf 'SECONDS\tFILE\tDURATION\n' > "$report" || media_die "Cannot write report: $report"
 
-# Initialize total duration in seconds
-total_duration=0
-
-# Loop through all media files in the folder
-for file in *; do
-    if [[ -f "$file" ]]; then
-        # Get the duration of the file in seconds using ffprobe
-        duration=$(ffprobe -v error -select_streams v:0 -show_entries format=duration -of csv=p=0 "$file" 2>/dev/null)
-	echo "$file: $(echo "$duration / 3600" | bc) hours, $(echo "($duration % 3600) / 60" | bc) minutes, $(printf "%.0f" "$(echo "$duration % 60" | bc)") seconds" | tee -a "$txt"
-        
-        # If duration is valid, add it to the total
-        if [[ $duration =~ ^[0-9]+(\.[0-9]+)?$ ]]; then
-            total_duration=$(echo "$total_duration + $duration" | bc)
-        else
-            echo "Skipping file: $file (not a valid media file)"
-        fi
+total=0
+for input in "${MEDIA_FILES[@]}"; do
+    duration=$("$FFPROBE" -v error -show_entries format=duration -of default=noprint_wrappers=1:nokey=1 "$input" 2>/dev/null) || duration=
+    if [[ $duration =~ ^[0-9]+([.][0-9]+)?$ ]]; then
+        line=$(awk -v d="$duration" -v f="$input" 'BEGIN {
+            h=int(d/3600); m=int((d-h*3600)/60); s=int(d-h*3600-m*60+0.5);
+            printf "%.3f\t%s\t%dh %dm %ds", d,f,h,m,s
+        }')
+        printf '%s\n' "$line" >> "$report"
+        media_log INFO "$input: ${line#*$'\t'}"
+        total=$(awk -v a="$total" -v b="$duration" 'BEGIN { printf "%.3f", a+b }')
+        ((MEDIA_SUCCEEDED += 1))
+    else
+        ((MEDIA_SKIPPED += 1))
+        media_log WARN "Skipping file with no readable duration: $input"
     fi
 done
 
-# Convert total duration to hours, minutes, and seconds
-hours=$(echo "$total_duration / 3600" | bc)
-minutes=$(echo "($total_duration % 3600) / 60" | bc)
-seconds=$(printf "%.0f" "$(echo "$total_duration % 60" | bc)")
-
-# Output the total duration
-echo "Total duration of media files in the folder: ${hours}h ${minutes}m ${seconds}s" | tee -a "$txt"
+summary=$(awk -v d="$total" 'BEGIN {
+    h=int(d/3600); m=int((d-h*3600)/60); s=int(d-h*3600-m*60+0.5);
+    printf "TOTAL\t\t%dh %dm %ds", h,m,s
+}')
+printf '%s\n' "$summary" >> "$report"
+media_log INFO "Report written: $report"
+media_summary

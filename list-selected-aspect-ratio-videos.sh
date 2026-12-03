@@ -1,75 +1,69 @@
 #!/usr/bin/env bash
 
-# Specify the folder containing your videos
-read -p "Full path of working directory: " dir
-read -p "Source files extension (e.g. mkv): " extin
-cd "$dir" || { echo "No such directory"; exit 1; }
+source "$(dirname "${BASH_SOURCE[0]}")/media.sh"
+MEDIA_USAGE="Usage: list-selected-aspect-ratio-videos.sh [shared options] [--aspect all|widescreen|vertical|academy|square|other] <input> <report-file>"
+media_parse "$@"
 
-timestamp=$(date +%Y%m%d-%H%M%S)
-logfile="skipped-$timestamp.log"
+wanted=all
+tool_args=()
+for ((i = 0; i < ${#MEDIA_ARGS[@]}; i++)); do
+    case ${MEDIA_ARGS[i]} in
+        --aspect)
+            ((i + 1 < ${#MEDIA_ARGS[@]})) || media_die "Missing value after --aspect"
+            wanted=${MEDIA_ARGS[++i]} ;;
+        *) tool_args+=("${MEDIA_ARGS[i]}") ;;
+    esac
+done
+MEDIA_ARGS=("${tool_args[@]}")
+case $wanted in all|widescreen|vertical|academy|square|other) ;; *) media_die "Unknown aspect category: $wanted" ;; esac
+media_paths "${MEDIA_ARGS[@]}"
+media_collect
 
-# Prompt the user to write the output to a file
-read -p "Save output to a file? (y/N): " yn
-
-# Default to "N" if the user just presses Enter
-yn=${yn:-N}
-
-# Check the user's response
-if [ "$yn" == "y" ] || [ "$yn" == "Y" ]; then
-    txt="result-$timestamp.txt"
-else
-    txt=/dev/null
+report=$MEDIA_OUTPUT_PATH
+if [[ -e $report && $MEDIA_OVERWRITE == 0 ]]; then
+    media_log WARN "Skipping existing report: $report"
+    exit 0
 fi
+if ((MEDIA_DRY_RUN)); then
+    media_log INFO "DRY RUN: would list '$wanted' videos in $report"
+    exit 0
+fi
+for input in "${MEDIA_FILES[@]}"; do
+    [[ -e $report && $input -ef $report ]] && media_die "Report output cannot overwrite an input file."
+done
+parent=${report%/*}
+[[ $parent == "$report" ]] && parent=.
+mkdir -p -- "$parent" || media_die "Cannot create report directory: $parent"
+printf 'ASPECT\tFILE\n' > "$report" || media_die "Cannot write report: $report"
 
-echo "
-Choose which clips you're interested in:
-1) 16:9
-2) 9:16
-3) 4:3
-4) 1:1
-5) others
-"
-read -rp "Your choice: " mode
-
-case $mode in
-  1) want="widescreen" ;;
-  2) want="vertical" ;;
-  3) want="academy" ;;
-  4) want="square" ;;
-  4) want="und" ;;
-  *) echo "Invalid choice"; exit 1 ;;
-esac
-
-shopt -s nullglob
-echo "================ Looking for $want ================"
-for f in *."$extin"; do
-  # ------------ STEP 1 : get width, height, SAR ----------------
-  read w h sar <<< "$(ffprobe -v error -select_streams v:0 \
-        -show_entries stream=width,height,sample_aspect_ratio \
-        -of csv=p=0 "$f" |
-        awk -F',' '{ split($3,a,":"); if($3=="N/A"){a[1]=a[2]=1}; print $1,$2,a[1]":"a[2]}')"
-
-  IFS=: read sar_n sar_d <<< "$sar"
-  dar=$(bc -l <<< "scale=6; $w*$sar_n/($h*$sar_d)")
-
-  # ------------ STEP 2 : classify clip -------------------------
-  type=""   # will be "widescreen" / "academy" / "vertical"
-  if   (( $(bc -l <<< "$dar >= 1.70 && $dar <= 1.80") )); then type="widescreen"
-  elif (( $(bc -l <<< "$dar >= 1.29 && $dar <= 1.38") )); then type="academy"
-  elif (( $(bc -l <<< "$dar > 0.54  && $dar < 0.65") ));  then type="vertical"
-  elif (( $(bc -l <<< "$dar == 1") )); then type="square"
-  else
-      type="und"
-      continue
-  fi
-
-  # ------------ STEP 3 : decide whether to print -------------
-  if [[ $type != $want ]]; then
-      echo -e "================= Skipping  $f ($type, $dar) =================\n" >> "$logfile"
-      continue
-  fi
-
-  echo "$f" | tee -a "$txt"
+for input in "${MEDIA_FILES[@]}"; do
+    details=$("$FFPROBE" -v error -select_streams v:0 -show_entries stream=width,height,sample_aspect_ratio -of csv=p=0 "$input" 2>/dev/null) || details=
+    IFS=, read -r width height sar <<< "$details"
+    if [[ ! $width =~ ^[0-9]+$ || ! $height =~ ^[0-9]+$ || $height == 0 ]]; then
+        ((MEDIA_SKIPPED += 1))
+        media_log WARN "Skipping file without readable video dimensions: $input"
+        continue
+    fi
+    [[ -n $sar && $sar != N/A ]] || sar=1:1
+    sar_num=${sar%%:*}
+    sar_den=${sar#*:}
+    [[ $sar_num =~ ^[0-9]+$ && $sar_den =~ ^[0-9]+$ && $sar_den != 0 ]] || { sar_num=1; sar_den=1; }
+    category=$(awk -v w="$width" -v h="$height" -v sn="$sar_num" -v sd="$sar_den" 'BEGIN {
+        d=w*sn/(h*sd);
+        if (d >= 1.70 && d <= 1.80) print "widescreen";
+        else if (d >= 1.29 && d <= 1.38) print "academy";
+        else if (d > 0.54 && d < 0.65) print "vertical";
+        else if (d > 0.995 && d < 1.005) print "square";
+        else print "other";
+    }')
+    if [[ $wanted == all || $wanted == "$category" ]]; then
+        printf '%s\t%s\n' "$category" "$input" >> "$report"
+        media_log INFO "$category: $input"
+        ((MEDIA_SUCCEEDED += 1))
+    else
+        ((MEDIA_SKIPPED += 1))
+    fi
 done
 
-echo "================ Processing complete ================"
+media_log INFO "Report written: $report"
+media_summary
