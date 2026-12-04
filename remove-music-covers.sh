@@ -1,21 +1,28 @@
 #!/usr/bin/env bash
 
-# Prompt user for the folder path
-echo "Full path of working directory: "; read dir
-cd "$dir" || { echo "Invalid folder path!"; exit 1; }
+source "$(dirname "${BASH_SOURCE[0]}")/media.sh"
+MEDIA_USAGE="Usage: remove-music-covers.sh [shared options] [--format mp3|ogg|m4a|wav] <input> <output>"
+media_parse "$@"
 
-# Create an output folder
-mkdir -p nc
+format=mp3
+tool_args=()
+for ((i = 0; i < ${#MEDIA_ARGS[@]}; i++)); do
+    case ${MEDIA_ARGS[i]} in
+        --format)
+            ((i + 1 < ${#MEDIA_ARGS[@]})) || media_die "Missing value after --format"
+            format=${MEDIA_ARGS[++i]#.} ;;
+        *) tool_args+=("${MEDIA_ARGS[i]}") ;;
+    esac
+done
+MEDIA_ARGS=("${tool_args[@]}")
+case $format in mp3|ogg|m4a|wav) ;; *) media_die "Format must be mp3, ogg, m4a, or wav." ;; esac
+media_paths "${MEDIA_ARGS[@]}"
+media_collect
 
-# Prompt the user for input
-read -p "Specify the source files extension (e.g. mp3): " extin
-read -p "Specify the output format (e.g. ogg): " extout
+for i in "${!MEDIA_FILES[@]}"; do
+    input=${MEDIA_FILES[i]}
+    output=$(media_output "$i" "" "$format")
+    media_run "$output" "$input" -map 0:a -q:a 1 || true
+done
 
-# Run ffmpeg command to take the action for every file there
-for i in *."$extin"; do ffmpeg -i "$i" -q 1 -map a  nc/"${i%.*}.$extout"; done
-
-echo "================ Processing complete ================"
-
-# Optional
-#read -p "Set the bitrate (e.g. 192k): " ba
-#-b:a $ba -minrate $ba -maxrate $ba -bufsize $ba
+media_summary
