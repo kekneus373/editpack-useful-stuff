@@ -1,7 +1,7 @@
 **Media File Toolbox 🎥**
 ==========================
 
-🧰 A toolbox for working with media - conversion, compression, applying effects, distorting, rotation, analyzing & playback issue fixes.
+🧰 A toolbox for working with media, evolved: conversion, compression, applying effects, distorting, rotation, analyzing & playback issue fixing.
 
 **Table of Contents**
 --------------------
@@ -90,13 +90,14 @@ For a single input, an output path with a file extension is treated as an output
 --------------
 
 📂 In `materials` you'll find:
-* 📝 A list of free sound effects: `get-free-sound-effects.txt`;
-* 😱 Sources of scary horror music, suitable for creepypastas: `get-vlad-music.txt`;
-* 🟩 Green background for chroma-key: `green-05ff00.jpg`;
-* 🟥 Light red color from default KineMaster palette: `kinemaster-red-f34451.jpg`;
-* ➡️ Figures: `circle.png`, `arrow-nobg.png`;
-* 🎬 KineMaster watermark - transparent and ready to go: `kinemaster/`;
-* 🛜 Media Offline templates (funny sometimes): `*media-offline`
-* 🔔 Funny sounds from a cheap Chinese feature phone (Nomi i220): `call-ended.mp3`, `nomi-i220-call-sound.mp3`, `nomi-sms.mp3`.
+* 📝 A list of free sound effects;
+* 😱 Sources of scary horror music, suitable for creepypastas;
+* 🟩 Green background for chroma-key;
+* 🟥 Light red color from default KineMaster palette;
+* ➡️  Figures and shapes;
+* 🎬 KineMaster watermark - transparent and ready to go;
+* 🎬 My "carefully-crafted" Kdenlive effects library (put in `~/.local/share/kdenlive/effects/`);
+* 🛜 Media Offline meme templates;
+* 🔔 Funny sounds from a cheap Chinese feature phone (Nomi i220).
 
 Hope you'll find my collection useful. Have a nice day! 👌
